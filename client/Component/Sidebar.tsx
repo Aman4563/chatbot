@@ -1,12 +1,11 @@
 // Sidebar.tsx - Modern collapsible sidebar matching chat design
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { 
   Plus, 
   MessageSquare, 
   ChevronDown, 
   ChevronUp, 
-  X, 
   Bot, 
   Menu, 
   ChevronLeft,
@@ -21,20 +20,46 @@ import {
   setSelectedModel 
 } from '../chatSlice';
 
+// Phone widths. Matches Tailwind's "md" breakpoint.
+const NARROW_QUERY = '(max-width: 767px)';
+
+const subscribeToWidth = (onChange: () => void) => {
+  const media = window.matchMedia(NARROW_QUERY);
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+};
+
 const Sidebar = () => {
   const dispatch = useDispatch();
   const { conversations, activeConversationId, selectedModel, availableModels } = useSelector(
     (state: RootState) => state.chat
   );
   const [showModelSelector, setShowModelSelector] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const isNarrow = useSyncExternalStore(
+    subscribeToWidth,
+    () => window.matchMedia(NARROW_QUERY).matches,
+    () => false,
+  );
+  // null until the user toggles; until then phones start collapsed.
+  const [userCollapsed, setUserCollapsed] = useState<boolean | null>(null);
+  const isCollapsed = userCollapsed ?? isNarrow;
+
+  // On phones the open sidebar covers the chat, so close it after a choice.
+  const closeOnPhone = () => {
+    if (isNarrow) {
+      setUserCollapsed(true);
+      setShowModelSelector(false);
+    }
+  };
 
   const handleNewChat = () => {
     dispatch(createNewConversation());
+    closeOnPhone();
   };
 
   const handleConversationClick = (conversationId: string) => {
     dispatch(switchConversation(conversationId));
+    closeOnPhone();
   };
 
   const handleDeleteConversation = (e: React.MouseEvent, conversationId: string) => {
@@ -50,18 +75,27 @@ const Sidebar = () => {
   };
 
   const toggleSidebar = () => {
-    setIsCollapsed(!isCollapsed);
+    setUserCollapsed(!isCollapsed);
     if (!isCollapsed) {
       setShowModelSelector(false);
     }
   };
 
   return (
+    <>
+    {/* Keeps the chat in place while the open sidebar floats over it on phones. */}
+    {isNarrow && !isCollapsed && (
+      <>
+        <div className="w-16 flex-shrink-0" />
+        <div className="fixed inset-0 z-30 bg-black/40" onClick={closeOnPhone} aria-hidden="true" />
+      </>
+    )}
     <div className={`
-      ${isCollapsed ? 'w-16' : 'w-80'} 
+      ${isCollapsed ? 'w-16' : 'w-80 max-w-[calc(100vw-3rem)]'} 
+      ${isNarrow && !isCollapsed ? 'fixed inset-y-0 left-0 z-40' : 'flex-shrink-0'}
       bg-white border-r border-gray-200 
       transition-all duration-300 ease-in-out
-      flex flex-col h-screen
+      flex flex-col h-dvh
       shadow-sm
     `}>
       {/* Header */}
@@ -81,6 +115,7 @@ const Sidebar = () => {
           
           <button
             onClick={toggleSidebar}
+            aria-label={isCollapsed ? 'Open sidebar' : 'Close sidebar'}
             className={`
               ${isCollapsed ? 'w-10 h-10 mx-auto' : 'w-8 h-8'}
               bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-800 
@@ -126,7 +161,7 @@ const Sidebar = () => {
                 {showModelSelector && (
                   <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
                     <div className="max-h-48 overflow-y-auto custom-scrollbar">
-                      {availableModels.map((model, index) => (
+                      {availableModels.map((model) => (
                         <button
                           key={model}
                           onClick={() => handleModelChange(model)}
@@ -237,7 +272,7 @@ const Sidebar = () => {
                       {conversations.length > 1 && (
                         <button
                           onClick={(e) => handleDeleteConversation(e, conversation.id)}
-                          className="absolute top-3 right-3 w-6 h-6 bg-red-100 hover:bg-red-200 text-red-600 hover:text-red-700 rounded-lg transition-all duration-200 flex items-center justify-center opacity-0 group-hover:opacity-100 shadow-sm"
+                          className="absolute top-3 right-3 w-6 h-6 bg-red-100 hover:bg-red-200 text-red-600 hover:text-red-700 rounded-lg transition-all duration-200 flex items-center justify-center md:opacity-0 group-hover:opacity-100 shadow-sm"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -289,6 +324,7 @@ const Sidebar = () => {
         )}
       </div>
     </div>
+    </>
   );
 };
 

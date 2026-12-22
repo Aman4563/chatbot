@@ -1,30 +1,22 @@
-// Chat.tsx - Fixed version with proper LLM-style markdown rendering
+// Chat.tsx
 import React, { useRef, useEffect, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import rehypeHighlight from 'rehype-highlight';
-import 'highlight.js/styles/atom-one-dark.css';
-import { visit } from 'unist-util-visit';
+import Markdown from './Markdown';
 
 import { 
   Send, 
   Paperclip, 
   X, 
-  Image, 
+  Image as ImageIcon, 
   FileText, 
   File, 
-  Download,
   MessageCircle,
   Bot,
   User,
   AlertCircle,
   Upload,
   Plus,
-  Copy,
   Check,
-  ChevronDown,
-  ChevronRight,
   MessageSquare
 } from 'lucide-react';
 import { AppDispatch, RootState } from '../store';
@@ -36,21 +28,14 @@ import {
   FileData,
   Message 
 } from '../chatSlice';
+import { BackendStatus, fetchBackendStatus, STATUS_MESSAGES } from '../api';
 
-function rehypeStripHljs() {                       // ← ADD THIS
-  return (tree: any) => {
-    visit(tree, 'element', (node: any) => {
-      if (
-        node.tagName === 'code' &&
-        Array.isArray(node.properties?.className)
-      ) {
-        node.properties.className = node.properties.className.filter(
-          (c: string) => c !== 'hljs'
-        );
-      }
-    });
-  };
-}
+const STATUS_BADGES: Record<BackendStatus, { label: string; badge: string; dot: string }> = {
+  checking: { label: 'Checking', badge: 'bg-gray-100 text-gray-700 border-gray-200', dot: 'bg-gray-400' },
+  online: { label: 'Online', badge: 'bg-green-100 text-green-800 border-green-200', dot: 'bg-green-500 animate-pulse' },
+  'no-key': { label: 'No API key', badge: 'bg-amber-100 text-amber-800 border-amber-200', dot: 'bg-amber-500' },
+  offline: { label: 'Offline', badge: 'bg-red-100 text-red-800 border-red-200', dot: 'bg-red-500' },
+};
 
 const Chat = () => {
   const dispatch = useDispatch<AppDispatch>();
@@ -60,8 +45,7 @@ const Chat = () => {
   
   const [selectedFiles, setSelectedFiles] = useState<FileData[]>([]);
   const [dragOver, setDragOver] = useState(false);
-  const [copiedCode, setCopiedCode] = useState<string>('');
-  const [collapsedBlocks, setCollapsedBlocks] = useState<Set<string>>(new Set());
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking');
   const [copiedChat, setCopiedChat] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -79,6 +63,21 @@ const Chat = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeConversation?.messages]);
 
+  // Check the backend on load, every 15 seconds, and after a failed message.
+  useEffect(() => {
+    let cancelled = false;
+    const check = async () => {
+      const status = await fetchBackendStatus();
+      if (!cancelled) setBackendStatus(status);
+    };
+    check();
+    const timer = setInterval(check, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [error]);
+
   // Auto-resize textarea
   useEffect(() => {
     if (textareaRef.current) {
@@ -86,30 +85,6 @@ const Chat = () => {
       textareaRef.current.style.height = textareaRef.current.scrollHeight + 'px';
     }
   }, [input]);
-
-  // Copy to clipboard function
-  const copyToClipboard = async (text: string, blockId: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedCode(blockId);
-      setTimeout(() => setCopiedCode(''), 2000);
-    } catch (err) {
-      console.error('Failed to copy text: ', err);
-    }
-  };
-
-  // Toggle code block collapse
-  const toggleCodeBlock = (blockId: string) => {
-    setCollapsedBlocks(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(blockId)) {
-        newSet.delete(blockId);
-      } else {
-        newSet.add(blockId);
-      }
-      return newSet;
-    });
-  };
 
   // Copy entire chat as markdown
   const copyChatAsMarkdown = async () => {
@@ -137,89 +112,6 @@ const Chat = () => {
     } catch (err) {
       console.error('Failed to copy chat: ', err);
     }
-  };
-
-  // Separate components for inline code vs code blocks
-  const InlineCode = ({ children, ...props }: any) => (
-    <code 
-      className="bg-gray-100 text-gray-800 px-1.5 py-0.5 rounded text-sm font-mono"
-      {...props}
-    >
-      {children}
-    </code>
-  );
-
-  const CodeBlock = ({ className, children, ...props }: any) => {
-    const code = String(children).replace(/\n$/, '');
-    const language = className?.replace(/language-/, '') || 'text';
-    const blockId = `code-${Math.random().toString(36).substr(2, 9)}`;
-    const isCollapsed = collapsedBlocks.has(blockId);
-    const lines = code.split('\n');
-    const shouldShowCollapse = lines.length > 10;
-
-    return (
-      <div className="my-4 rounded-lg overflow-hidden border border-gray-200 shadow-sm bg-white">
-        {/* Code block header */}
-        <div className="bg-gray-50 px-4 py-2.5 flex items-center justify-between border-b border-gray-200">
-          <div className="flex items-center gap-3">
-            {shouldShowCollapse && (
-              <button
-                onClick={() => toggleCodeBlock(blockId)}
-                className="text-gray-500 hover:text-gray-700 transition-colors p-1 rounded hover:bg-gray-200"
-                title={isCollapsed ? "Expand code" : "Collapse code"}
-              >
-                {isCollapsed ? (
-                  <ChevronRight className="w-4 h-4" />
-                ) : (
-                  <ChevronDown className="w-4 h-4" />
-                )}
-              </button>
-            )}
-            <span className="text-gray-600 text-sm font-medium capitalize">
-              {language === 'text' ? 'Code' : language}
-            </span>
-            <span className="text-gray-500 text-xs">
-              {lines.length} line{lines.length !== 1 ? 's' : ''}
-            </span>
-          </div>
-          <button
-            onClick={() => copyToClipboard(code, blockId)}
-            className="flex items-center gap-2 px-2.5 py-1 bg-white hover:bg-gray-100 text-gray-600 text-sm rounded border border-gray-300 transition-all duration-200"
-            title="Copy code"
-          >
-            {copiedCode === blockId ? (
-              <>
-                <Check className="w-3.5 h-3.5" />
-                <span>Copied</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy</span>
-              </>
-            )}
-          </button>
-        </div>
-        
-        {/* Code content */}
-        {!isCollapsed && (
-          <div className="relative">
-            <pre className="bg-gray-900 text-gray-100 p-4 overflow-x-auto text-sm font-mono leading-relaxed custom-scrollbar max-h-96 overflow-y-auto">
-              <code className={`language-${language}`} {...props}>
-                {children}
-              </code>
-            </pre>
-          </div>
-        )}
-        
-        {/* Show preview when collapsed */}
-        {isCollapsed && (
-          <div className="bg-gray-50 px-4 py-3 text-sm text-gray-600">
-            <span className="italic">Code block collapsed ({lines.length} lines)</span>
-          </div>
-        )}
-      </div>
-    );
   };
 
   const handleFileSelect = async (files: FileList) => {
@@ -326,12 +218,15 @@ const Chat = () => {
   };
 
   const getFileIcon = (mimeType: string) => {
-    if (mimeType.startsWith('image/')) return <Image className="w-4 h-4" />;
+    if (mimeType.startsWith('image/')) return <ImageIcon className="w-4 h-4" />;
     if (mimeType.includes('pdf')) return <FileText className="w-4 h-4" />;
     if (mimeType.includes('word')) return <FileText className="w-4 h-4" />;
     if (mimeType.includes('text')) return <File className="w-4 h-4" />;
     return <File className="w-4 h-4" />;
   };
+
+  const status = STATUS_BADGES[backendStatus];
+  const notice = error || STATUS_MESSAGES[backendStatus];
 
   const renderFilePreview = (file: FileData, index: number, isInMessage = false) => {
     const isImage = file.mime_type.startsWith('image/');
@@ -339,6 +234,8 @@ const Chat = () => {
     if (isImage) {
       return (
         <div key={index} className="relative inline-block m-1 group">
+          {/* Attachments are local data URLs, which next/image cannot optimise. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img 
             src={file.url || `data:${file.mime_type};base64,${file.data}`}
             alt={file.filename}
@@ -352,7 +249,7 @@ const Chat = () => {
           {!isInMessage && (
             <button
               onClick={() => removeFile(index)}
-              className="absolute -top-2 -right-2 bg-red-500 hover:bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs transition-all duration-200 opacity-0 group-hover:opacity-100 shadow-lg"
+              className="absolute -top-2 -right-2 bg-red-500 hover:bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs transition-all duration-200 md:opacity-0 group-hover:opacity-100 shadow-lg"
             >
               <X className="w-3 h-3" />
             </button>
@@ -369,7 +266,7 @@ const Chat = () => {
           {!isInMessage && (
             <button
               onClick={() => removeFile(index)}
-              className="ml-2 text-red-500 hover:text-red-700 transition-colors duration-200 opacity-0 group-hover:opacity-100"
+              className="ml-2 text-red-500 hover:text-red-700 transition-colors duration-200 md:opacity-0 group-hover:opacity-100"
             >
               <X className="w-4 h-4" />
             </button>
@@ -414,7 +311,7 @@ const Chat = () => {
 
   return (
     <div 
-      className={`flex-1 flex flex-col h-screen bg-white relative transition-all duration-300 ${
+      className={`flex flex-col h-full min-w-0 bg-white relative transition-all duration-300 ${
         dragOver ? 'bg-blue-50' : ''
       }`}
       onDrop={handleDrop}
@@ -435,18 +332,18 @@ const Chat = () => {
       )}
 
       {/* Enhanced Header with Xbot branding */}
-      <div className="px-6 py-4 border-b border-gray-200 bg-white/80 backdrop-blur-sm sticky top-0 z-10">
-        <div className="flex items-center justify-between w-full">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-gradient-to-br from-blue-500 via-purple-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">
+      <div className="px-3 py-3 md:px-6 md:py-4 border-b border-gray-200 bg-white/80 backdrop-blur-sm sticky top-0 z-10">
+        <div className="flex items-center justify-between gap-2 w-full">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="hidden md:flex w-12 h-12 bg-gradient-to-br from-blue-500 via-purple-500 to-indigo-600 rounded-xl items-center justify-center shadow-lg">
               <Bot className="w-6 h-6 text-white" />
             </div>
-            <div>
-              <h3 className="text-2xl font-bold text-gray-800">Xbot</h3>
-              <p className="text-sm text-gray-500 font-medium">Powered by {selectedModel}</p>
+            <div className="min-w-0">
+              <h3 className="text-xl md:text-2xl font-bold text-gray-800">Xbot</h3>
+              <p className="text-xs md:text-sm text-gray-500 font-medium truncate">Powered by {selectedModel}</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-shrink-0">
             {/* Copy Chat Button */}
             {activeConversation.messages.length > 0 && (
               <button
@@ -467,24 +364,24 @@ const Chat = () => {
                 )}
               </button>
             )}
-            <div className="px-3 py-1.5 bg-green-100 text-green-800 text-xs font-semibold rounded-full border border-green-200">
-              <div className="w-2 h-2 bg-green-500 rounded-full inline-block mr-2 animate-pulse"></div>
-              Online
+            <div role="status" className={`px-3 py-1.5 text-xs font-semibold rounded-full border whitespace-nowrap ${status.badge}`}>
+              <span className={`w-2 h-2 rounded-full inline-block mr-2 ${status.dot}`}></span>
+              {status.label}
             </div>
           </div>
         </div>
       </div>
 
       {/* Messages with custom scrollbar */}
-      <div className="flex-1 overflow-y-auto bg-gradient-to-b from-gray-50 to-gray-100 custom-scrollbar">
-        <div className="w-full mx-auto px-4 py-6">
+      <div className="flex-1 min-h-0 overflow-y-auto bg-gradient-to-b from-gray-50 to-gray-100 custom-scrollbar">
+        <div className="w-full mx-auto px-2 py-4 md:px-4 md:py-6">
           {activeConversation.messages.length === 0 && !isLoading && (
             <div className="text-center py-16">
               <div className="w-24 h-24 bg-gradient-to-br from-blue-100 via-purple-100 to-indigo-100 rounded-2xl flex items-center justify-center mx-auto mb-8 shadow-lg">
                 <MessageCircle className="w-12 h-12 text-blue-600" />
               </div>
-              <h4 className="text-2xl font-bold text-gray-800 mb-4">Start a conversation with Xbot!</h4>
-              <p className="text-gray-600 mb-6 text-lg leading-relaxed max-w-md mx-auto">Ask questions, share images, upload documents, or discuss any topic.</p>
+              <h4 className="text-xl md:text-2xl font-bold text-gray-800 mb-4">Start a conversation with Xbot!</h4>
+              <p className="text-gray-600 mb-6 text-base md:text-lg leading-relaxed max-w-md mx-auto">Ask questions, share images, upload documents, or discuss any topic.</p>
               <div className="flex flex-wrap gap-3 justify-center max-w-lg mx-auto">
                 <span className="px-4 py-2 bg-blue-100 text-blue-800 text-sm font-semibold rounded-full border border-blue-200">Images</span>
                 <span className="px-4 py-2 bg-green-100 text-green-800 text-sm font-semibold rounded-full border border-green-200">Documents</span>
@@ -495,11 +392,11 @@ const Chat = () => {
           )}
           
           {activeConversation.messages.map((msg, idx) => (
-            <div key={msg.id || idx} className={`mb-8 flex ${msg.sender === 'User' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`flex gap-4 max-w-4xl ${msg.sender === 'User' ? 'flex-row-reverse' : 'flex-row'}`}>
+            <div key={msg.id || idx} className={`mb-6 md:mb-8 flex ${msg.sender === 'User' ? 'justify-end' : 'justify-start'}`}>
+              <div className={`flex gap-4 min-w-0 max-w-full md:max-w-4xl ${msg.sender === 'User' ? 'flex-row-reverse' : 'flex-row'}`}>
                 {/* Avatar */}
                 <div className={`
-                  w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-1 shadow-lg
+                  hidden md:flex w-10 h-10 rounded-xl items-center justify-center flex-shrink-0 mt-1 shadow-lg
                   ${msg.sender === 'User' 
                     ? 'bg-gradient-to-br from-green-500 to-emerald-600' 
                     : 'bg-gradient-to-br from-blue-500 via-purple-500 to-indigo-600'
@@ -514,7 +411,7 @@ const Chat = () => {
 
                 {/* Message Content */}
                 <div className={`
-                  px-5 py-4 rounded-2xl shadow-lg border backdrop-blur-sm flex-1
+                  px-3 py-3 md:px-5 md:py-4 rounded-2xl shadow-lg border backdrop-blur-sm flex-1 min-w-0 break-words
                   ${msg.sender === 'User' 
                     ? 'bg-gradient-to-br from-blue-500 to-blue-600 text-white border-blue-600/20' 
                     : 'bg-white/90 text-gray-800 border-gray-200/50'
@@ -528,127 +425,7 @@ const Chat = () => {
                         <div className="whitespace-pre-wrap leading-relaxed text-[15px]">{msg.text}</div>
                       ) : (
                         <div className="prose prose-sm max-w-none [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-                          <ReactMarkdown
-                          remarkPlugins={[remarkGfm]}
-
-                          rehypePlugins={[rehypeHighlight, rehypeStripHljs]}
-  components={{
-    code: ({ inline, className, children, ...props }) => {
-      const text = String(children).replace(/\n$/, '')
-      const hasLang = Boolean(className)
-      const isSingleLine = !text.includes('\n')
-
-      // 1) true Markdown inline code: `<code>` in text
-      if (inline) {
-        return <InlineCode {...props}>{children}</InlineCode>
-      }
-
-      // 2) single-line, no language hint → render inline
-      if (isSingleLine && !hasLang) {
-        return <InlineCode {...props}>{children}</InlineCode>
-      }
-
-      // 3) otherwise full code block
-      return <CodeBlock className={className} {...props}>{children}</CodeBlock>
-    },
-    pre: ({ children }) => <>{children}</>,
-
-                              p: ({ children, ...props }) => (
-                                <p className="mb-3 last:mb-0 leading-relaxed text-gray-700" {...props}>
-                                  {children}
-                                </p>
-                              ),
-                              ul: ({ children, ...props }) => (
-                                <ul className="list-disc ml-5 mb-3 space-y-1" {...props}>
-                                  {children}
-                                </ul>
-                              ),
-                              ol: ({ children, ...props }) => (
-                                <ol className="list-decimal ml-5 mb-3 space-y-1" {...props}>
-                                  {children}
-                                </ol>
-                              ),
-                              li: ({ children, ...props }) => (
-                                <li className="text-gray-700 leading-relaxed" {...props}>
-                                  {children}
-                                </li>
-                              ),
-                              blockquote: ({ children, ...props }) => (
-                                <blockquote className="border-l-4 border-gray-300 pl-4 italic text-gray-600 my-3 bg-gray-50 py-2 rounded-r" {...props}>
-                                  {children}
-                                </blockquote>
-                              ),
-                              h1: ({ children, ...props }) => (
-                                <h1 className="text-xl font-bold mb-3 text-gray-800 border-b border-gray-200 pb-1" {...props}>
-                                  {children}
-                                </h1>
-                              ),
-                              h2: ({ children, ...props }) => (
-                                <h2 className="text-lg font-bold mb-2 text-gray-800" {...props}>
-                                  {children}
-                                </h2>
-                              ),
-                              h3: ({ children, ...props }) => (
-                                <h3 className="text-base font-semibold mb-2 text-gray-800" {...props}>
-                                  {children}
-                                </h3>
-                              ),
-                              h4: ({ children, ...props }) => (
-                                <h4 className="text-sm font-semibold mb-1 text-gray-800" {...props}>
-                                  {children}
-                                </h4>
-                              ),
-                              strong: ({ children, ...props }) => (
-                                <strong className="font-semibold text-gray-800" {...props}>
-                                  {children}
-                                </strong>
-                              ),
-                              em: ({ children, ...props }) => (
-                                <em className="italic text-gray-700" {...props}>
-                                  {children}
-                                </em>
-                              ),
-                              table: ({ children, ...props }) => (
-                                <div className="overflow-x-auto my-3">
-                                  <table className="min-w-full border border-gray-300 rounded overflow-hidden text-sm" {...props}>
-                                    {children}
-                                  </table>
-                                </div>
-                              ),
-                              thead: ({ children, ...props }) => (
-                                <thead className="bg-gray-100" {...props}>
-                                  {children}
-                                </thead>
-                              ),
-                              tbody: ({ children, ...props }) => (
-                                <tbody className="bg-white" {...props}>
-                                  {children}
-                                </tbody>
-                              ),
-                              tr: ({ children, ...props }) => (
-                                <tr className="border-b border-gray-200" {...props}>
-                                  {children}
-                                </tr>
-                              ),
-                              th: ({ children, ...props }) => (
-                                <th className="px-3 py-2 text-left font-semibold text-gray-800 border-r border-gray-200 last:border-r-0" {...props}>
-                                  {children}
-                                </th>
-                              ),
-                              td: ({ children, ...props }) => (
-                                <td className="px-3 py-2 text-gray-700 border-r border-gray-200 last:border-r-0" {...props}>
-                                  {children}
-                                </td>
-                              ),
-                              a: ({ href, children, ...props }) => (
-                                <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:text-blue-800 underline" {...props}>
-                                  {children}
-                                </a>
-                              ),
-                            }}
-                          >
-                            {msg.text}
-                          </ReactMarkdown>
+                          <Markdown text={msg.text} />
                         </div>
                       )}
                     </div>
@@ -682,7 +459,7 @@ const Chat = () => {
       {/* File Preview Area with custom scrollbar */}
       {selectedFiles.length > 0 && (
         <div className="bg-white/95 backdrop-blur-sm border-t border-gray-200 shadow-lg">
-          <div className="max-w-4xl mx-auto px-6 py-4">
+          <div className="max-w-4xl mx-auto px-3 py-3 md:px-6 md:py-4">
             <div className="flex items-center gap-3 text-sm text-gray-600 mb-4">
               <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
                 <Paperclip className="w-4 h-4 text-blue-600" />
@@ -697,22 +474,22 @@ const Chat = () => {
       )}
 
       {/* Error Display */}
-      {error && (
-        <div className="bg-red-50/95 backdrop-blur-sm border-t border-red-200">
-          <div className="max-w-4xl mx-auto px-6 py-4 flex items-center gap-3 text-red-800">
+      {notice && (
+        <div role="alert" className="bg-red-50/95 backdrop-blur-sm border-t border-red-200">
+          <div className="max-w-4xl mx-auto px-3 py-3 md:px-6 md:py-4 flex items-center gap-3 text-red-800">
             <div className="w-8 h-8 bg-red-100 rounded-lg flex items-center justify-center flex-shrink-0">
               <AlertCircle className="w-4 h-4 text-red-600" />
             </div>
-            <span className="text-sm font-medium"><strong>Error:</strong> {error}</span>
+            <span className="min-w-0 break-words text-sm font-medium"><strong>Error:</strong> {notice}</span>
           </div>
         </div>
       )}
 
       {/* Enhanced Input Area */}
       <div className="bg-white/95 backdrop-blur-sm border-t border-gray-200 shadow-lg">
-        <div className="max-w-4xl mx-auto px-6 py-5">
+        <div className="max-w-4xl mx-auto px-3 py-3 md:px-6 md:py-5">
           {/* Input Container with Perfect Alignment */}
-          <div className="flex items-end gap-4">
+          <div className="flex items-end gap-2 md:gap-4">
             {/* File Upload Button */}
             <div className="flex-shrink-0">
               <button
@@ -726,23 +503,22 @@ const Chat = () => {
             </div>
             
             {/* Message Input Container */}
-            <div className="flex-1 relative">
+            <div className="flex-1 min-w-0 relative">
               <div className="relative flex">
                 <textarea
                   ref={textareaRef}
                   value={input}
                   onChange={(e) => dispatch(setInput(e.target.value))}
                   onKeyDown={handleKeyDown}
-                  placeholder="Type your message... (Shift+Enter for new line)"
+                  placeholder="Type your message..."
                   disabled={isLoading}
-                  className="w-full px-5 py-3.5 pr-14 border border-gray-300 rounded-2xl resize-none outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 min-h-[52px] max-h-36 disabled:opacity-50 disabled:cursor-not-allowed text-gray-800 placeholder-gray-500 text-[15px] leading-relaxed shadow-sm hover:shadow-md focus:shadow-lg bg-white custom-scrollbar"
+                  className="w-full px-3 md:px-5 py-3.5 pr-3 md:pr-14 border border-gray-300 rounded-2xl resize-none outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 min-h-[52px] max-h-36 disabled:opacity-50 disabled:cursor-not-allowed text-gray-800 placeholder-gray-500 text-[15px] leading-relaxed shadow-sm hover:shadow-md focus:shadow-lg bg-white custom-scrollbar"
                   rows={1}
-                  style={{ paddingRight: '60px' }}
                 />
                 
                 {/* Character/File Indicator */}
                 {(input.length > 0 || selectedFiles.length > 0) && (
-                  <div className="absolute bottom-2 right-16 flex items-center gap-2">
+                  <div className="hidden md:flex absolute bottom-2 right-16 items-center gap-2">
                     {selectedFiles.length > 0 && (
                       <span className="text-xs text-blue-600 bg-blue-50 px-2 py-1 rounded-full font-medium">
                         {selectedFiles.length} file{selectedFiles.length !== 1 ? 's' : ''}
@@ -775,7 +551,7 @@ const Chat = () => {
           </div>
           
           {/* Helper Text */}
-          <div className="flex items-center justify-between mt-3 px-1">
+          <div className="hidden md:flex items-center justify-between mt-3 px-1">
             <div className="flex items-center gap-4 text-xs text-gray-500">
               <span className="flex items-center gap-1">
                 <Paperclip className="w-3 h-3" />
