@@ -16,8 +16,23 @@ from google.genai import types
 
 dotenv.load_dotenv()
 
-# Initialize the client
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+MISSING_KEY_MESSAGE = (
+    "The server has no API key. Add GEMINI_API_KEY to Server/.env "
+    "(see Server/.env.example) and restart the server."
+)
+
+_client = None
+
+def has_api_key() -> bool:
+    # The SDK also accepts GOOGLE_API_KEY, so both count.
+    return bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))
+
+def get_client() -> genai.Client:
+    """Create the client on first use so the server can start without a key."""
+    global _client
+    if _client is None:
+        _client = genai.Client(api_key=os.getenv("GEMINI_API_KEY") or None)
+    return _client
 
 def process_image_for_gemini(file_data: FileData) -> Dict[str, Any]:
     """Process image for Gemini multimodal input using Part.from_bytes"""
@@ -281,7 +296,7 @@ When analyzing documents:
 - Always be thorough but concise in your analysis"""
         
         # Use proper SDK method with system instruction
-        response = client.models.generate_content_stream(
+        response = get_client().models.generate_content_stream(
             model=payload.model_name,
             contents=contents,
             config=types.GenerateContentConfig(
@@ -300,7 +315,7 @@ When analyzing documents:
     
     except Exception as e:
         print(f"Error in Gemini API call: {e}")
-        yield f"Error generating response: {str(e)}"
+        raise
 
 def my_genai_chat_function(payload: ChatRequest) -> str:
     """
@@ -327,7 +342,7 @@ When analyzing documents:
 - Always be thorough but concise in your analysis"""
         
         # Use proper SDK method with system instruction
-        response = client.models.generate_content(
+        response = get_client().models.generate_content(
             model=payload.model_name,
             contents=contents,
             config=types.GenerateContentConfig(

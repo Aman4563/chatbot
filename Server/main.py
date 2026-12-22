@@ -7,24 +7,40 @@ from typing import List
 import json
 import base64
 from schemas import ChatRequest, ChatResponse, FileData, FileUploadResponse, ModelInfo
-from model import my_genai_chat_function_stream
+from google.genai import errors as genai_errors
+from model import MISSING_KEY_MESSAGE, has_api_key, my_genai_chat_function_stream
 
 app = FastAPI(title="AI Chat API with Document Analysis", version="2.0.0")
 
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+def describe_provider_error(error: Exception) -> str:
+    """A message that is safe to show in the browser. Details stay in the server log."""
+    code = error.code if isinstance(error, genai_errors.APIError) else None
+    if code in (400, 401, 403):
+        return (f"The model provider rejected the request (HTTP {code}). "
+                "Check that GEMINI_API_KEY is valid. The server log has the details.")
+    if code == 404:
+        return "The selected model is not available for this API key. Pick another model."
+    if code == 429:
+        return "The model provider's rate limit or quota was reached. Try again later."
+    return "The reply could not be generated. The server log has the details."
 
 @app.post("/chat")
 async def chat_endpoint(payload: ChatRequest):
     """
     Enhanced streaming chat endpoint with comprehensive multi-modal support and document analysis
     """
+    if not has_api_key():
+        raise HTTPException(status_code=503, detail=MISSING_KEY_MESSAGE)
+
     try:
         print(f"Received chat request:")
         print(f" - Message: {payload.message.text[:100] if payload.message.text else 'No text'}...")
@@ -43,7 +59,7 @@ async def chat_endpoint(payload: ChatRequest):
                 yield f"data: {json.dumps({'done': True})}\n\n"
             except Exception as e:
                 print(f"Error in stream generation: {e}")
-                yield f"data: {json.dumps({'error': str(e)})}\n\n"
+                yield f"data: {json.dumps({'error': describe_provider_error(e)})}\n\n"
         
         return StreamingResponse(
             generate_response(),
@@ -57,7 +73,7 @@ async def chat_endpoint(payload: ChatRequest):
     
     except Exception as e:
         print(f"Error in chat endpoint: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="The chat request failed. The server log has the details.")
 
 @app.post("/file/upload", response_model=FileUploadResponse)
 async def upload_file(file: UploadFile = File(...)):
@@ -116,7 +132,7 @@ async def upload_file(file: UploadFile = File(...)):
         raise
     except Exception as e:
         print(f"Error uploading file: {e}")
-        raise HTTPException(status_code=500, detail=f"Error uploading file: {str(e)}")
+        raise HTTPException(status_code=500, detail="The file could not be uploaded. The server log has the details.")
 
 @app.get("/models", response_model=List[ModelInfo])
 async def get_available_models():
@@ -125,31 +141,24 @@ async def get_available_models():
     """
     return [
         ModelInfo(
-            name="gemini-1.5-flash",
-            display_name="Gemini 1.5 Flash",
-            description="Fast, efficient model for general tasks with document analysis",
+            name="gemini-3.5-flash-lite",
+            display_name="Gemini 3.5 Flash-Lite",
+            description="Fastest option for everyday chat and documents",
             supports_vision=True,
             supports_files=True
         ),
         ModelInfo(
-            name="gemini-1.5-pro",
-            display_name="Gemini 1.5 Pro",
-            description="Advanced model with superior reasoning and document analysis",
+            name="gemini-3.6-flash",
+            display_name="Gemini 3.6 Flash",
+            description="General tasks with image and document analysis",
             supports_vision=True,
             supports_files=True
         ),
         ModelInfo(
-            name="gemini-2.0-flash-exp",
-            display_name="Gemini 2.0 Flash (Experimental)",
-            description="Latest experimental model with enhanced capabilities",
+            name="gemini-3.8-flash",
+            display_name="Gemini 3.8 Flash",
+            description="Strongest reasoning of the three",
             supports_vision=True,
-            supports_files=True
-        ),
-        ModelInfo(
-            name="gemini-1.0-pro",
-            display_name="Gemini 1.0 Pro",
-            description="Stable model for text-based tasks and basic document analysis",
-            supports_vision=False,
             supports_files=True
         )
     ]
@@ -163,8 +172,9 @@ async def health_check():
         # You could add actual model health checks here
         return {
             "status": "healthy",
+            "api_key_configured": has_api_key(),
             "message": "Chat API with Document Analysis is running",
-            "models_available": 4,
+            "models_available": 3,
             "features": [
                 "streaming", 
                 "vision", 
@@ -183,7 +193,8 @@ async def health_check():
         }
     
     except Exception as e:
-        return {"status": "unhealthy", "error": str(e)}
+        print(f"Error in health check: {e}")
+        return {"status": "unhealthy", "error": "The health check failed. The server log has the details."}
 
 @app.get("/")
 async def root():

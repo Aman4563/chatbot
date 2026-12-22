@@ -31,6 +31,9 @@ yarn-error.log
 .next
 *.zip
 *.tar
+.venv/
+venv/
+.pytest_cache/
 pycaches/
 __pycache__/
 *.py[cod]

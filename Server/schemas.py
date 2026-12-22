@@ -22,7 +22,7 @@ class ChatRequest(BaseModel):
     history: List[Message] = []  # Full conversation history
     system_prompt: Optional[str] = "You are a helpful AI assistant with vision and document analysis capabilities."
     model_name: Optional[str] = Field(
-        "gemini-2.5-flash",
+        "gemini-3.5-flash-lite",
         title="Model name",
         description="Name of the model to use for this chat session"
     )

@@ -13,16 +13,16 @@ An end-to-end AI chatbot featuring real-time streaming conversations, document &
 5. [Installation & Setup](#installation--setup)
 
    * [Backend (FastAPI)](#backend-fastapi)
-   * [Frontend (React + Redux)](#frontend-react--redux)
+   * [Frontend (Next.js + Redux)](#frontend-nextjs--redux)
 6. [Configuration](#configuration)
 7. [Usage](#usage)
 
    * [Running the Backend](#running-the-backend)
    * [Running the Frontend](#running-the-frontend)
-8. [API Reference](#api-reference)
-9. [Directory Structure](#directory-structure)
-10. [Contributing](#contributing)
-11. [License](#license)
+8. [Tests](#tests)
+9. [API Reference](#api-reference)
+10. [Directory Structure](#directory-structure)
+11. [Contributing](#contributing)
 12. [Resources & Acknowledgements](#resources--acknowledgements)
 
 ---
@@ -36,9 +36,9 @@ An end-to-end AI chatbot featuring real-time streaming conversations, document &
 * **Document Analysis**
   Instant summarization, table parsing, and content extraction
 * **Vision Intelligence**
-  Image captioning & object detection via Google Gemini API
+  Image description via the Google Gemini API
 * **Frontend UX**
-  Markdown, code syntax highlighting, file previews, dark mode, copy/collapse controls
+  Markdown, code syntax highlighting, file previews, copy/collapse controls, a live backend status badge and a layout that works on phones
 
 ---
 
@@ -75,76 +75,72 @@ An end-to-end AI chatbot featuring real-time streaming conversations, document &
   * google-genai SDK
 * **Frontend**
 
-  * React 18, Next.js (app router)
+  * React 19, Next.js 15 (app router)
   * TypeScript
   * Redux Toolkit
   * Tailwind CSS
-  * react-markdown + prismjs
+  * react-markdown + highlight.js
 
 ---
 
 ## Prerequisites
 
-* Node.js 16+ & npm
+* Node.js 20+ & npm
 * Python 3.10+
 * Git
-* Google Cloud account with Gemini API access
+* A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
 
 ---
 
 ## Installation & Setup
 
+```bash
+git clone https://github.com/Aman4563/chatbot.git
+cd chatbot
+```
+
 ### Backend (FastAPI)
 
-1. Clone and enter server folder
+From the repository root (the folder name is `Server`, with a capital S):
 
-   ```bash
-   git clone <repo-url>
-   cd <repo>/server
-   ```
-2. Create & activate virtual environment
+```bash
+cd Server
+python3 -m venv .venv
+source .venv/bin/activate        # Mac/Linux
+# .venv\Scripts\activate         # Windows
+pip install -r requirements.txt
+```
 
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate   # Mac/Linux
-   .venv\Scripts\activate      # Windows
-   ```
-3. Install dependencies
+### Frontend (Next.js + Redux)
 
-   ```bash
-   pip install -r requirements.txt
-   ```
+In a second terminal, from the repository root:
 
-### Frontend (React + Redux)
-
-1. Navigate to client folder
-
-   ```bash
-   cd <repo>/client
-   ```
-2. Install dependencies
-
-   ```bash
-   npm install
-   ```
+```bash
+cd client
+npm ci
+```
 
 ---
 
 ## Configuration
 
-Copy `.env.example` to `.env` in **server/** and set keys:
+Copy `Server/.env.example` to `Server/.env` and add your key:
 
 ```dotenv
-# server/.env
+# Server/.env
 GEMINI_API_KEY=your_google_gemini_api_key
 ```
 
-Optionally, in **client/** create `.env.local`:
+The server starts without a key, but the app shows **No API key** and cannot answer until you add one and restart the server.
+
+The client talks to `http://localhost:8000`. To use another address, create `client/.env.local`:
 
 ```dotenv
 # client/.env.local
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ```
+
+The server accepts browser requests from `http://localhost:3000` and `http://127.0.0.1:3000`. If you serve the client from somewhere else, update `allow_origins` in `Server/main.py`.
 
 ---
 
@@ -153,8 +149,8 @@ NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ### Running the Backend
 
 ```bash
-# From server/
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+# From Server/, with the virtual environment active
+uvicorn main:app --reload --port 8000
 ```
 
 * Open Swagger UI:  `http://localhost:8000/docs`
@@ -168,6 +164,25 @@ npm run dev
 
 * Visit  `http://localhost:3000`
 
+For a production build, run `npm run build` and then `npm start`.
+
+---
+
+## Tests
+
+The tests replace the model provider with a stub, so they need no API key.
+
+```bash
+# From Server/
+pip install -r requirements-dev.txt
+pytest
+
+# From client/
+npm run typecheck
+npm run lint
+npm test
+```
+
 ---
 
 ## API Reference
@@ -176,24 +191,24 @@ npm run dev
 
 Start a streaming chat.
 
-* **Request**: `ChatRequest`
-* **Response**: **SSE** of `ChatResponse` tokens
-* **Supports**: text + file attachments
+* **Request**: `ChatRequest` (message, attached files as base64, history, model name)
+* **Response**: a stream of `data:` lines, each a JSON object: `{"chunk": "..."}`, then `{"done": true}`, or `{"error": "..."}` if the reply fails
+* Returns `503` with an explanation if no API key is configured
 
 ### `POST /file/upload`
 
 Upload a file for processing.
 
 * **Request**: multipart `UploadFile`
-* **Response**: `FileUploadResponse` (URL, mime type, size)
+* **Response**: `FileUploadResponse` (filename, data URL, mime type, size)
 
 ### `GET /models`
 
-List available models & capabilities (`ModelInfo[]`)
+List model information (`ModelInfo[]`)
 
 ### `GET /health`
 
-Service health check `{status: "ok"}`
+Service health check. Includes `"status": "healthy"` and `"api_key_configured"` (`true` or `false`). It does not call the model provider.
 
 ### `GET /`
 
@@ -205,19 +220,16 @@ Root endpoint: service metadata & features
 
 ```
 .
-├── client/                  # React frontend
-│   ├── app/
-│   │   ├── page.tsx
-│   │   └── layout.tsx
-│   ├── components/
-│   │   ├── Chat.tsx
-│   │   └── Sidebar.tsx
-│   ├── store/
-│   │   ├── chatSlice.ts
-│   │   └── store.ts
-│   ├── globals.css
+├── client/                  # Next.js frontend
+│   ├── app/                 # page.tsx, layout.tsx, globals.css
+│   ├── Component/           # Chat, Sidebar, Markdown, CodeBlock
+│   ├── tests/
+│   ├── api.ts               # Backend address, status check, error messages
+│   ├── chatSlice.ts
+│   ├── store.ts
 │   └── package.json
-└── server/                  # FastAPI backend
+└── Server/                  # FastAPI backend
+    ├── tests/
     ├── main.py
     ├── model.py
     ├── schemas.py
@@ -235,12 +247,6 @@ Root endpoint: service metadata & features
 4. Submit PR with clear description
 
 Please follow [Conventional Commits](https://www.conventionalcommits.org/) and adhere to code style guidelines.
-
----
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
 
 ---
 

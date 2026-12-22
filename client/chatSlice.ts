@@ -1,5 +1,8 @@
 // chatSlice.ts
 import { createSlice, PayloadAction, createAsyncThunk } from '@reduxjs/toolkit';
+import { API_BASE_URL, readErrorDetail, UNREACHABLE_MESSAGE } from './api';
+
+const CONNECTION_LOST_MESSAGE = 'The connection to the server was lost before the reply finished.';
 
 export type FileData = {
   data: string;
@@ -44,8 +47,8 @@ const initialState: ChatState = {
   isLoading: false,
   error: null,
   streamingMessageIndex: null,
-  selectedModel: 'gemini-2.5-flash',
-  availableModels: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-pro'],
+  selectedModel: 'gemini-3.5-flash-lite',
+  availableModels: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
 };
 
 const generateId = () => Date.now().toString() + Math.random().toString(36).substr(2, 9);
@@ -71,12 +74,13 @@ export const sendChatMessageStream = createAsyncThunk(
 
     // Get current conversation for context
     const currentConversation = conversations.find(conv => conv.id === activeConversationId);
-    const history = currentConversation ? formatHistoryForAPI(currentConversation.messages) : [];
+    const messages = currentConversation?.messages ?? [];
+    // The new message was already added to the conversation and is sent
+    // separately below, so leave it out of the history.
+    const last = messages[messages.length - 1];
+    const history = formatHistoryForAPI(last?.sender === 'User' ? messages.slice(0, -1) : messages);
 
-    console.log('Sending with history:', history);
-    console.log('Using model:', selectedModel);
-
-    const response = await fetch('http://localhost:8000/chat', {
+    const response = await fetch(`${API_BASE_URL}/chat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -90,10 +94,12 @@ export const sendChatMessageStream = createAsyncThunk(
         system_prompt: "You are a helpful AI assistant with vision and document analysis capabilities. When analyzing images, describe what you see in detail. When analyzing documents, provide summaries and key insights.",
         model_name: selectedModel
       }),
+    }).catch(() => {
+      throw new Error(UNREACHABLE_MESSAGE);
     });
 
     if (!response.ok) {
-      throw new Error('Failed to send message');
+      throw new Error(await readErrorDetail(response));
     }
 
     dispatch(addBotMessage(''));
@@ -105,7 +111,9 @@ export const sendChatMessageStream = createAsyncThunk(
       let buffer = '';
       
       while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await reader.read().catch(() => {
+          throw new Error(CONNECTION_LOST_MESSAGE);
+        });
         
         if (done) break;
         
@@ -115,25 +123,30 @@ export const sendChatMessageStream = createAsyncThunk(
         buffer = lines.pop() || '';
         
         for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(line.slice(6));
-              if (data.chunk) {
-                dispatch(appendToLastBotMessage(data.chunk));
-              } else if (data.done) {
-                dispatch(finishStreaming());
-                return 'Streaming completed';
-              }
-            } catch (e) {
-              console.error('Error parsing SSE data:', e);
-            }
+          if (!line.startsWith('data: ')) continue;
+
+          let data: { chunk?: string; done?: boolean; error?: string };
+          try {
+            data = JSON.parse(line.slice(6));
+          } catch (e) {
+            console.error('Error parsing SSE data:', e);
+            continue;
+          }
+
+          if (data.error) {
+            throw new Error(data.error);
+          } else if (data.chunk) {
+            dispatch(appendToLastBotMessage(data.chunk));
+          } else if (data.done) {
+            dispatch(finishStreaming());
+            return 'Streaming completed';
           }
         }
       }
     }
     
-    dispatch(finishStreaming());
-    return 'Streaming completed';
+    // The server always ends with "done" or "error".
+    throw new Error(CONNECTION_LOST_MESSAGE);
   }
 );
 
@@ -141,6 +154,9 @@ const chatSlice = createSlice({
   name: 'chat',
   initialState,
   reducers: {
+    clearError: (state) => {
+      state.error = null;
+    },
     setInput: (state, action: PayloadAction<string>) => {
       state.input = action.payload;
     },
@@ -237,11 +253,19 @@ const chatSlice = createSlice({
         state.isLoading = false;
         state.error = action.error.message || 'Something went wrong';
         state.streamingMessageIndex = null;
+        // Drop a reply that never received text and stop any blinking cursor.
+        for (const conversation of state.conversations) {
+          conversation.messages = conversation.messages.filter(msg => !(msg.isStreaming && !msg.text));
+          for (const msg of conversation.messages) {
+            if (msg.isStreaming) msg.isStreaming = false;
+          }
+        }
       });
   },
 });
 
 export const { 
+  clearError,
   setInput, 
   setSelectedModel,
   createNewConversation,
