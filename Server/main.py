@@ -132,7 +132,7 @@ async def upload_file(file: UploadFile = File(...)):
         raise
     except Exception as e:
         print(f"Error uploading file: {e}")
-        raise HTTPException(status_code=500, detail=f"Error uploading file: {str(e)}")
+        raise HTTPException(status_code=500, detail="The file could not be uploaded. The server log has the details.")
 
 @app.get("/models", response_model=List[ModelInfo])
 async def get_available_models():
@@ -193,7 +193,8 @@ async def health_check():
         }
     
     except Exception as e:
-        return {"status": "unhealthy", "error": str(e)}
+        print(f"Error in health check: {e}")
+        return {"status": "unhealthy", "error": "The health check failed. The server log has the details."}
 
 @app.get("/")
 async def root():

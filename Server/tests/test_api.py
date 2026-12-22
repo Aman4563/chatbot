@@ -53,3 +53,23 @@ def test_provider_failure_is_an_error_event_without_internal_details(monkeypatch
     assert len(received) == 1
     assert "GEMINI_API_KEY" in received[0]["error"]
     assert "internal detail" not in received[0]["error"]
+
+
+def test_upload_failure_hides_internal_details(monkeypatch):
+    def fail(data):
+        raise RuntimeError("internal detail")
+
+    monkeypatch.setattr(main.base64, "b64encode", fail)
+    response = client.post("/file/upload", files={"file": ("note.txt", b"hello", "text/plain")})
+    assert response.status_code == 500
+    assert "internal detail" not in response.text
+
+
+def test_health_failure_hides_internal_details(monkeypatch):
+    def fail():
+        raise RuntimeError("internal detail")
+
+    monkeypatch.setattr(main, "has_api_key", fail)
+    response = client.get("/health")
+    assert response.json()["status"] == "unhealthy"
+    assert "internal detail" not in response.text
