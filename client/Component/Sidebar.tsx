@@ -29,6 +29,8 @@ const subscribeToWidth = (onChange: () => void) => {
   return () => media.removeEventListener('change', onChange);
 };
 
+const subscribeToNothing = () => () => {};
+
 const Sidebar = () => {
   const dispatch = useDispatch();
   const { conversations, activeConversationId, selectedModel, availableModels } = useSelector(
@@ -40,6 +42,8 @@ const Sidebar = () => {
     () => window.matchMedia(NARROW_QUERY).matches,
     () => false,
   );
+  // False for the server-rendered HTML, which cannot know the screen width.
+  const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   // null until the user toggles; until then phones start collapsed.
   const [userCollapsed, setUserCollapsed] = useState<boolean | null>(null);
   const isCollapsed = userCollapsed ?? isNarrow;
@@ -97,6 +101,7 @@ const Sidebar = () => {
       transition-all duration-300 ease-in-out
       flex flex-col h-dvh
       shadow-sm
+      ${hydrated ? '' : 'max-md:w-16 max-md:overflow-hidden max-md:invisible'}
     `}>
       {/* Header */}
       <div className="p-4 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-purple-50">

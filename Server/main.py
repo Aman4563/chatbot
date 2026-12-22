@@ -141,31 +141,24 @@ async def get_available_models():
     """
     return [
         ModelInfo(
-            name="gemini-1.5-flash",
-            display_name="Gemini 1.5 Flash",
-            description="Fast, efficient model for general tasks with document analysis",
+            name="gemini-3.5-flash-lite",
+            display_name="Gemini 3.5 Flash-Lite",
+            description="Fastest option for everyday chat and documents",
             supports_vision=True,
             supports_files=True
         ),
         ModelInfo(
-            name="gemini-1.5-pro",
-            display_name="Gemini 1.5 Pro",
-            description="Advanced model with superior reasoning and document analysis",
+            name="gemini-3.6-flash",
+            display_name="Gemini 3.6 Flash",
+            description="General tasks with image and document analysis",
             supports_vision=True,
             supports_files=True
         ),
         ModelInfo(
-            name="gemini-2.0-flash-exp",
-            display_name="Gemini 2.0 Flash (Experimental)",
-            description="Latest experimental model with enhanced capabilities",
+            name="gemini-3.8-flash",
+            display_name="Gemini 3.8 Flash",
+            description="Strongest reasoning of the three",
             supports_vision=True,
-            supports_files=True
-        ),
-        ModelInfo(
-            name="gemini-1.0-pro",
-            display_name="Gemini 1.0 Pro",
-            description="Stable model for text-based tasks and basic document analysis",
-            supports_vision=False,
             supports_files=True
         )
     ]
@@ -181,7 +174,7 @@ async def health_check():
             "status": "healthy",
             "api_key_configured": has_api_key(),
             "message": "Chat API with Document Analysis is running",
-            "models_available": 4,
+            "models_available": 3,
             "features": [
                 "streaming", 
                 "vision", 

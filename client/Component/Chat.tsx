@@ -24,6 +24,7 @@ import {
   setInput, 
   sendChatMessageStream, 
   addMessage, 
+  clearError,
   createNewConversation,
   FileData,
   Message 
@@ -47,6 +48,7 @@ const Chat = () => {
   const [dragOver, setDragOver] = useState(false);
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking');
   const [copiedChat, setCopiedChat] = useState(false);
+  const lastStatusRef = useRef<BackendStatus>('checking');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -68,7 +70,12 @@ const Chat = () => {
     let cancelled = false;
     const check = async () => {
       const status = await fetchBackendStatus();
-      if (!cancelled) setBackendStatus(status);
+      if (cancelled) return;
+      // Once the backend recovers, an old failure message no longer applies.
+      const previous = lastStatusRef.current;
+      if (status === 'online' && (previous === 'offline' || previous === 'no-key')) dispatch(clearError());
+      lastStatusRef.current = status;
+      setBackendStatus(status);
     };
     check();
     const timer = setInterval(check, 15000);
@@ -76,7 +83,7 @@ const Chat = () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [error]);
+  }, [error, dispatch]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -510,7 +517,7 @@ const Chat = () => {
                   value={input}
                   onChange={(e) => dispatch(setInput(e.target.value))}
                   onKeyDown={handleKeyDown}
-                  placeholder="Type your message..."
+                  placeholder="Message..."
                   disabled={isLoading}
                   className="w-full px-3 md:px-5 py-3.5 pr-3 md:pr-14 border border-gray-300 rounded-2xl resize-none outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 min-h-[52px] max-h-36 disabled:opacity-50 disabled:cursor-not-allowed text-gray-800 placeholder-gray-500 text-[15px] leading-relaxed shadow-sm hover:shadow-md focus:shadow-lg bg-white custom-scrollbar"
                   rows={1}

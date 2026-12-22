@@ -47,8 +47,8 @@ const initialState: ChatState = {
   isLoading: false,
   error: null,
   streamingMessageIndex: null,
-  selectedModel: 'gemini-2.5-flash',
-  availableModels: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-pro'],
+  selectedModel: 'gemini-3.5-flash-lite',
+  availableModels: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
 };
 
 const generateId = () => Date.now().toString() + Math.random().toString(36).substr(2, 9);
@@ -154,6 +154,9 @@ const chatSlice = createSlice({
   name: 'chat',
   initialState,
   reducers: {
+    clearError: (state) => {
+      state.error = null;
+    },
     setInput: (state, action: PayloadAction<string>) => {
       state.input = action.payload;
     },
@@ -262,6 +265,7 @@ const chatSlice = createSlice({
 });
 
 export const { 
+  clearError,
   setInput, 
   setSelectedModel,
   createNewConversation,
