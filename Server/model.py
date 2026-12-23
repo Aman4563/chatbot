@@ -21,6 +21,15 @@ MISSING_KEY_MESSAGE = (
     "(see Server/.env.example) and restart the server."
 )
 
+SYSTEM_INSTRUCTION = """You are an AI assistant with advanced document analysis and vision capabilities. 
+When analyzing documents:
+- Provide detailed summaries and insights
+- Extract key information, data, and patterns
+- Answer questions about document content accurately
+- For images, describe what you see in detail
+- For data files (CSV, JSON), provide statistical insights when relevant
+- Always be thorough but concise in your analysis"""
+
 _client = None
 
 def has_api_key() -> bool:
@@ -285,22 +294,12 @@ def my_genai_chat_function_stream(payload: ChatRequest) -> Generator[str, None, 
         print("Starting stream response...")
         print(f"Contents structure: {len(contents)} messages")
         
-        # Enhanced system instruction for document analysis
-        system_instruction = """You are an AI assistant with advanced document analysis and vision capabilities. 
-When analyzing documents:
-- Provide detailed summaries and insights
-- Extract key information, data, and patterns
-- Answer questions about document content accurately
-- For images, describe what you see in detail
-- For data files (CSV, JSON), provide statistical insights when relevant
-- Always be thorough but concise in your analysis"""
-        
         # Use proper SDK method with system instruction
         response = get_client().models.generate_content_stream(
             model=payload.model_name,
             contents=contents,
             config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
+                system_instruction=SYSTEM_INSTRUCTION,
                 temperature=0.7,
                 max_output_tokens=8192
             )
@@ -331,22 +330,12 @@ def my_genai_chat_function(payload: ChatRequest) -> str:
         if not contents:
             return "No valid content to process."
         
-        # Enhanced system instruction for document analysis
-        system_instruction = """You are an AI assistant with advanced document analysis and vision capabilities. 
-When analyzing documents:
-- Provide detailed summaries and insights
-- Extract key information, data, and patterns
-- Answer questions about document content accurately
-- For images, describe what you see in detail
-- For data files (CSV, JSON), provide statistical insights when relevant
-- Always be thorough but concise in your analysis"""
-        
         # Use proper SDK method with system instruction
         response = get_client().models.generate_content(
             model=payload.model_name,
             contents=contents,
             config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
+                system_instruction=SYSTEM_INSTRUCTION,
                 temperature=0.7,
                 max_output_tokens=8192
             )

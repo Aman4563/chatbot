@@ -19,6 +19,7 @@ import {
   deleteConversation,
   setSelectedModel 
 } from '../chatSlice';
+import { modelLabel } from '../api';
 
 // Phone widths. Matches Tailwind's "md" breakpoint.
 const NARROW_QUERY = '(max-width: 767px)';
@@ -151,7 +152,7 @@ const Sidebar = () => {
                         <Settings className="w-4 h-4 text-blue-600" />
                       </div>
                       <div>
-                        <span className="text-sm font-medium text-gray-800">{selectedModel}</span>
+                        <span className="text-sm font-medium text-gray-800">{modelLabel(selectedModel)}</span>
                         <p className="text-xs text-gray-500">AI Model</p>
                       </div>
                     </div>
@@ -183,7 +184,7 @@ const Sidebar = () => {
                               w-2 h-2 rounded-full 
                               ${model === selectedModel ? 'bg-blue-500' : 'bg-gray-300'}
                             `} />
-                            <span className="text-sm">{model}</span>
+                            <span className="text-sm">{modelLabel(model)}</span>
                           </div>
                         </button>
                       ))}
@@ -268,7 +269,7 @@ const Sidebar = () => {
                                 : 'bg-gray-200 text-gray-600'
                               }
                             `}>
-                              {conversation.model}
+                              {modelLabel(conversation.model)}
                             </span>
                           </div>
                         </div>

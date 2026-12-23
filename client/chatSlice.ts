@@ -1,6 +1,6 @@
 // chatSlice.ts
 import { createSlice, PayloadAction, createAsyncThunk } from '@reduxjs/toolkit';
-import { API_BASE_URL, readErrorDetail, UNREACHABLE_MESSAGE } from './api';
+import { API_BASE_URL, isLocalModel, readErrorDetail, UNREACHABLE_MESSAGE } from './api';
 
 const CONNECTION_LOST_MESSAGE = 'The connection to the server was lost before the reply finished.';
 
@@ -170,6 +170,16 @@ const chatSlice = createSlice({
         }
       }
     },
+    setAvailableModels: (state, action: PayloadAction<string[]>) => {
+      if (action.payload.length === 0) return;
+      state.availableModels = action.payload;
+      // A local chat stays local even if Ollama stops, so it is never sent
+      // to a hosted model without the user choosing one.
+      if (action.payload.includes(state.selectedModel) || isLocalModel(state.selectedModel)) return;
+      state.selectedModel = action.payload[0];
+      const conversation = state.conversations.find(conv => conv.id === state.activeConversationId);
+      if (conversation) conversation.model = state.selectedModel;
+    },
     createNewConversation: (state) => {
       const newConversation: Conversation = {
         id: generateId(),
@@ -268,6 +278,7 @@ export const {
   clearError,
   setInput, 
   setSelectedModel,
+  setAvailableModels,
   createNewConversation,
   switchConversation,
   deleteConversation,

@@ -8,6 +8,7 @@ import json
 import base64
 from schemas import ChatRequest, ChatResponse, FileData, FileUploadResponse, ModelInfo
 from google.genai import errors as genai_errors
+from local import PREFIX, LocalModelError, is_local, list_local_models, stream_local_reply
 from model import MISSING_KEY_MESSAGE, has_api_key, my_genai_chat_function_stream
 
 app = FastAPI(title="AI Chat API with Document Analysis", version="2.0.0")
@@ -23,6 +24,8 @@ app.add_middleware(
 
 def describe_provider_error(error: Exception) -> str:
     """A message that is safe to show in the browser. Details stay in the server log."""
+    if isinstance(error, LocalModelError):
+        return str(error)
     code = error.code if isinstance(error, genai_errors.APIError) else None
     if code in (400, 401, 403):
         return (f"The model provider rejected the request (HTTP {code}). "
@@ -38,7 +41,8 @@ async def chat_endpoint(payload: ChatRequest):
     """
     Enhanced streaming chat endpoint with comprehensive multi-modal support and document analysis
     """
-    if not has_api_key():
+    local = is_local(payload.model_name)
+    if not local and not has_api_key():
         raise HTTPException(status_code=503, detail=MISSING_KEY_MESSAGE)
 
     try:
@@ -53,8 +57,9 @@ async def chat_endpoint(payload: ChatRequest):
             print(f" - File: {file_data.filename} ({file_data.mime_type})")
         
         def generate_response():
+            stream = stream_local_reply if local else my_genai_chat_function_stream
             try:
-                for chunk in my_genai_chat_function_stream(payload):
+                for chunk in stream(payload):
                     yield f"data: {json.dumps({'chunk': chunk})}\n\n"
                 yield f"data: {json.dumps({'done': True})}\n\n"
             except Exception as e:
@@ -135,10 +140,23 @@ async def upload_file(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail="The file could not be uploaded. The server log has the details.")
 
 @app.get("/models", response_model=List[ModelInfo])
-async def get_available_models():
+def get_available_models():
     """
-    Return detailed information about available models with document analysis capabilities
+    Models this server can use: hosted ones, then those installed in Ollama.
+    Without a key the hosted ones are listed only when there is nothing else.
     """
+    local_models = [
+        ModelInfo(
+            name=PREFIX + model.name,
+            display_name=f"{model.name} (local)",
+            description="Runs in Ollama, with no API key or request limit",
+            supports_vision=model.vision,
+            supports_files=True
+        )
+        for model in list_local_models()
+    ]
+    if local_models and not has_api_key():
+        return local_models
     return [
         ModelInfo(
             name="gemini-3.5-flash-lite",
@@ -161,20 +179,21 @@ async def get_available_models():
             supports_vision=True,
             supports_files=True
         )
-    ]
+    ] + local_models
 
 @app.get("/health", response_model=dict)
-async def health_check():
+def health_check():
     """
     Enhanced health check with document processing capabilities
     """
     try:
-        # You could add actual model health checks here
+        local_models = len(list_local_models())
         return {
             "status": "healthy",
             "api_key_configured": has_api_key(),
+            "local_models": local_models,
             "message": "Chat API with Document Analysis is running",
-            "models_available": 3,
+            "models_available": local_models + (3 if has_api_key() else 0),
             "features": [
                 "streaming", 
                 "vision", 
