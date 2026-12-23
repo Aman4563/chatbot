@@ -61,6 +61,7 @@ An end-to-end AI chatbot featuring real-time streaming conversations, document &
   * FastAPI with CORS & SSE support
   * Pydantic schemas for request/response models
   * Google GenAI (Gemini) integration
+  * Local models through Ollama, with no API key
   * StreamingResponse for real-time tokens
 
 ---
@@ -88,7 +89,10 @@ An end-to-end AI chatbot featuring real-time streaming conversations, document &
 * Node.js 20+ & npm
 * Python 3.10+
 * Git
-* A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
+* One of these, or both:
+
+  * A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
+  * [Ollama](https://ollama.com/download) with a chat model installed
 
 ---
 
@@ -124,6 +128,8 @@ npm ci
 
 ## Configuration
 
+### With a Gemini key
+
 Copy `Server/.env.example` to `Server/.env` and add your key:
 
 ```dotenv
@@ -131,7 +137,29 @@ Copy `Server/.env.example` to `Server/.env` and add your key:
 GEMINI_API_KEY=your_google_gemini_api_key
 ```
 
-The server starts without a key, but the app shows **No API key** and cannot answer until you add one and restart the server.
+Restart the server after adding the key.
+
+### With a local model
+
+The model runs on your computer: no key, no request limit, and your messages and files are not sent to a model provider. Start Ollama and install a model once:
+
+```bash
+ollama pull qwen3.5:4b
+```
+
+It appears in the model list as `qwen3.5:4b (local)`. If there is no Gemini key, the app picks it for you. Some models cannot read pictures; the app says so if you attach one.
+
+Answers depend on the model and your computer, and a small model makes more mistakes than a hosted one. Long files and chats can exceed the context size, and Ollama then drops the oldest part. These settings in `Server/.env` are optional:
+
+```dotenv
+# Tokens of context. A larger value needs more memory.
+OLLAMA_NUM_CTX=8192
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+```
+
+With neither a key nor a local model, the server still starts, but the app shows **No API key** and cannot answer.
+
+### Addresses
 
 The client talks to `http://localhost:8000`. To use another address, create `client/.env.local`:
 
@@ -170,7 +198,7 @@ For a production build, run `npm run build` and then `npm start`.
 
 ## Tests
 
-The tests replace the model provider with a stub, so they need no API key.
+The tests replace the model providers with stubs, so they need no API key and no Ollama.
 
 ```bash
 # From Server/
@@ -193,7 +221,8 @@ Start a streaming chat.
 
 * **Request**: `ChatRequest` (message, attached files as base64, history, model name)
 * **Response**: a stream of `data:` lines, each a JSON object: `{"chunk": "..."}`, then `{"done": true}`, or `{"error": "..."}` if the reply fails
-* Returns `503` with an explanation if no API key is configured
+* Local models have names that start with `local/`
+* Returns `503` with an explanation if a hosted model is chosen and no API key is configured
 
 ### `POST /file/upload`
 
@@ -204,11 +233,11 @@ Upload a file for processing.
 
 ### `GET /models`
 
-List model information (`ModelInfo[]`)
+List the models this server can use (`ModelInfo[]`), including those installed in Ollama
 
 ### `GET /health`
 
-Service health check. Includes `"status": "healthy"` and `"api_key_configured"` (`true` or `false`). It does not call the model provider.
+Service health check. Includes `"status": "healthy"`, `"api_key_configured"` (`true` or `false`) and `"local_models"` (how many are installed). It does not send a message to any model.
 
 ### `GET /`
 
@@ -231,7 +260,8 @@ Root endpoint: service metadata & features
 └── Server/                  # FastAPI backend
     ├── tests/
     ├── main.py
-    ├── model.py
+    ├── model.py             # Hosted models and file reading
+    ├── local.py             # Local models through Ollama
     ├── schemas.py
     ├── requirements.txt
     └── .env.example

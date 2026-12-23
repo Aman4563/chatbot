@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchBackendStatus } from '../api';
-import reducer, { addMessage, createNewConversation, sendChatMessageStream } from '../chatSlice';
+import { fetchBackendStatus, fetchModels, modelLabel } from '../api';
+import reducer, { addMessage, createNewConversation, sendChatMessageStream, setAvailableModels, setSelectedModel } from '../chatSlice';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const events = (...list: object[]) => new Response(list.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''));
@@ -73,7 +73,57 @@ describe('backend status', () => {
     expect(await statusFor(async () => json({ api_key_configured: false }))).toBe('no-key');
   });
 
+  it('is online without a key when a local model is installed', async () => {
+    expect(await statusFor(async () => json({ api_key_configured: false, local_models: 1 }))).toBe('online');
+  });
+
   it('is offline when the request fails', async () => {
     expect(await statusFor(async () => { throw new TypeError('fetch failed'); })).toBe('offline');
+  });
+});
+
+describe('choosing a model', () => {
+  const chatStore = () => {
+    const store = configureStore({ reducer: { chat: reducer } });
+    store.dispatch(createNewConversation());
+    return store;
+  };
+
+  it('reads the model names from the server', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json([{ name: 'local/seer:4b' }])));
+    expect(await fetchModels()).toEqual(['local/seer:4b']);
+  });
+
+  it('returns nothing when the list cannot be read', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({}, 500)));
+    expect(await fetchModels()).toEqual([]);
+  });
+
+  it('switches to a local model when the hosted ones are not available', () => {
+    const store = chatStore();
+    store.dispatch(setAvailableModels(['local/seer:4b']));
+    const { chat } = store.getState();
+    expect(chat.selectedModel).toBe('local/seer:4b');
+    expect(chat.conversations[0].model).toBe('local/seer:4b');
+  });
+
+  it('never moves a local chat to a hosted model by itself', () => {
+    const store = chatStore();
+    store.dispatch(setAvailableModels(['hosted', 'local/seer:4b']));
+    store.dispatch(setSelectedModel('local/seer:4b'));
+    store.dispatch(setAvailableModels(['hosted']));
+    expect(store.getState().chat.selectedModel).toBe('local/seer:4b');
+  });
+
+  it('keeps the current list when the server sends none', () => {
+    const store = chatStore();
+    const before = store.getState().chat.availableModels;
+    store.dispatch(setAvailableModels([]));
+    expect(store.getState().chat.availableModels).toEqual(before);
+  });
+
+  it('labels local models', () => {
+    expect(modelLabel('local/seer:4b')).toBe('seer:4b (local)');
+    expect(modelLabel('hosted')).toBe('hosted');
   });
 });

@@ -26,10 +26,11 @@ import {
   addMessage, 
   clearError,
   createNewConversation,
+  setAvailableModels,
   FileData,
   Message 
 } from '../chatSlice';
-import { BackendStatus, fetchBackendStatus, STATUS_MESSAGES } from '../api';
+import { BackendStatus, fetchBackendStatus, fetchModels, modelLabel, STATUS_MESSAGES } from '../api';
 
 const STATUS_BADGES: Record<BackendStatus, { label: string; badge: string; dot: string }> = {
   checking: { label: 'Checking', badge: 'bg-gray-100 text-gray-700 border-gray-200', dot: 'bg-gray-400' },
@@ -76,6 +77,9 @@ const Chat = () => {
       if (status === 'online' && (previous === 'offline' || previous === 'no-key')) dispatch(clearError());
       lastStatusRef.current = status;
       setBackendStatus(status);
+      if (status !== 'online') return;
+      const models = await fetchModels();
+      if (!cancelled) dispatch(setAvailableModels(models));
     };
     check();
     const timer = setInterval(check, 15000);
@@ -347,7 +351,7 @@ const Chat = () => {
             </div>
             <div className="min-w-0">
               <h3 className="text-xl md:text-2xl font-bold text-gray-800">Xbot</h3>
-              <p className="text-xs md:text-sm text-gray-500 font-medium truncate">Powered by {selectedModel}</p>
+              <p className="text-xs md:text-sm text-gray-500 font-medium truncate">Powered by {modelLabel(selectedModel)}</p>
             </div>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
